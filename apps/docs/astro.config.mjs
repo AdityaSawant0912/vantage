@@ -37,6 +37,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: "Vantage",
+      components: { Head: "./src/components/Head.astro" },
       sidebar: [{ label: "Guides", autogenerate: { directory: "guides" } }, ...apiDocs.map((d) => d.sidebarGroup)],
       // Generates API docs from TSDoc comments at build/dev time — no
       // hand-written markdown to drift from the code. Add a package to
