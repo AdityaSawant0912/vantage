@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { Pool } from "pg";
+import { expect, it } from "vitest";
 import { runStoreAdapterContractTests } from "../../core/test/contracts/store-adapter.contract.js";
 import { PostgresStoreAdapter } from "../src/store.js";
 
@@ -11,3 +13,25 @@ runStoreAdapterContractTests(
   () => new PostgresStoreAdapter({ connection, table: `vantage_test_${randomUUID().replace(/-/g, "_")}` }),
   { readEventsForSource: (adapter, sourceId) => adapter.getEvents(sourceId) },
 );
+
+it("indexes (source_id, timestamp), also on a table created before the index existed", async () => {
+  const table = `vantage_test_${randomUUID().replace(/-/g, "_")}`;
+  const pool = new Pool({ connectionString: connection });
+  const indexes = async (): Promise<string[]> =>
+    (await pool.query<{ indexdef: string }>("SELECT indexdef FROM pg_indexes WHERE tablename = $1", [table])).rows.map((r) => r.indexdef);
+  try {
+    const first = new PostgresStoreAdapter({ connection, table });
+    await first.getEvents("s");
+    await first.close();
+    await pool.query(`DROP INDEX ${table}_time_idx`);
+    expect((await indexes()).some((d) => d.includes("(source_id, \"timestamp\")"))).toBe(false);
+
+    const upgraded = new PostgresStoreAdapter({ connection, table });
+    await upgraded.getEvents("s");
+    await upgraded.close();
+    expect((await indexes()).some((d) => d.includes("(source_id, \"timestamp\")"))).toBe(true);
+  } finally {
+    await pool.query(`DROP TABLE IF EXISTS ${table}`);
+    await pool.end();
+  }
+});

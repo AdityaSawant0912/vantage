@@ -11,7 +11,8 @@ export interface PostgresStoreAdapterOptions {
 }
 
 /**
- * Creates its table on first use (CREATE TABLE IF NOT EXISTS) — a real
+ * Creates its table and a `(source_id, timestamp)` index for time-range
+ * reads on first use (CREATE ... IF NOT EXISTS) — a real
  * migration tool is a self-hoster's concern, not this adapter's; this is
  * just enough to make the package usable out of the box.
  */
@@ -54,7 +55,8 @@ export class PostgresStoreAdapter implements StoreAdapter {
         received_at BIGINT NOT NULL,
         props JSONB,
         UNIQUE (source_id, event_id)
-      )
+      );
+      CREATE INDEX IF NOT EXISTS ${this.table}_time_idx ON ${this.table} (source_id, timestamp)
     `);
   }
 
