@@ -118,6 +118,55 @@ describe("createHandler().ingest", () => {
     expect(result).toEqual({ status: 500, error: "queue unavailable" });
   });
 
+  describe("array body (batch)", () => {
+    const event = (n: number, extra: object = {}): object => ({ ...validBody, event_id: `11111111-1111-4111-8111-11111111111${n}`, ...extra });
+
+    it("pushes every event on its own, scoped and stamped", async () => {
+      const push = vi.fn().mockResolvedValue(undefined);
+      const handler = createHandler({ queueAdapter: stubQueue(push), sourceId: "s" });
+      expect(await handler.ingest({ body: [event(1), event(2)] })).toEqual({ status: 202 });
+      const pushed = push.mock.calls.map((c) => c[0] as ScopedEvent);
+      expect(pushed.map((e) => e.event_id.at(-1))).toEqual(["1", "2"]);
+      expect(pushed.every((e) => e.sourceId === "s" && e.receivedAt > 0)).toBe(true);
+    });
+
+    it("keeps valid events and reports invalid ones by index", async () => {
+      const push = vi.fn().mockResolvedValue(undefined);
+      const handler = createHandler({ queueAdapter: stubQueue(push), sourceId: "s" });
+      const result = await handler.ingest({ body: [event(1), event(2, { v: 1 }), event(3)] });
+      expect(result).toMatchObject({ status: 202, rejected: [{ index: 1 }] });
+      expect(push).toHaveBeenCalledTimes(2);
+    });
+
+    it("returns 400 when empty, over maxBatchSize, or entirely invalid", async () => {
+      const push = vi.fn().mockResolvedValue(undefined);
+      const handler = createHandler({ queueAdapter: stubQueue(push), sourceId: "s", limits: { maxBatchSize: 2 } });
+      for (const body of [[], [event(1), event(2), event(3)], [{ v: 2 }]]) {
+        expect((await handler.ingest({ body })).status).toBe(400);
+      }
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    it("applies the byte limit per event, not to the whole batch", async () => {
+      const handler = createHandler({ queueAdapter: stubQueue(), sourceId: "s", limits: { maxBodyBytes: 400 } });
+      expect(await handler.ingest({ body: [event(1), event(2), event(3)] })).toEqual({ status: 202 });
+    });
+
+    it("returns 500 if any push fails, after trying them all", async () => {
+      const push = vi.fn().mockRejectedValueOnce(new Error("queue unavailable")).mockResolvedValue(undefined);
+      const handler = createHandler({ queueAdapter: stubQueue(push), sourceId: "s" });
+      expect(await handler.ingest({ body: [event(1), event(2)] })).toEqual({ status: 500, error: "queue unavailable" });
+      expect(push).toHaveBeenCalledTimes(2);
+    });
+
+    it("resolves the auth key once and rejects the whole batch when it is unknown", async () => {
+      const resolveSourceId = vi.fn().mockReturnValue(null);
+      const handler = createHandler({ queueAdapter: stubQueue(), resolveSourceId });
+      expect(await handler.ingest({ authKey: "bad", body: [event(1), event(2)] })).toEqual({ status: 401 });
+      expect(resolveSourceId).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("supports an async resolveSourceId", async () => {
     const handler = createHandler({
       queueAdapter: stubQueue(),
