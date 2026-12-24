@@ -23,6 +23,19 @@ describe("tracker -> local collector", () => {
     expect(event?.receivedAt).toBeGreaterThan(0);
   });
 
+  it("delivers a batch in one request, storing every event", async () => {
+    collector = await startLocalCollector();
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const tracker = createTracker({ endpoint: `${collector.url}/event`, authKey: "test-key", batch: true });
+    tracker.track("a");
+    tracker.track("b");
+    await tracker.flush();
+
+    await vi.waitFor(() => expect(collector?.store.getEvents()).toHaveLength(3));
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    fetchSpy.mockRestore();
+  });
+
   it("does not reach the store for an unknown auth key", async () => {
     collector = await startLocalCollector();
 

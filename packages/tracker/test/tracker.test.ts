@@ -65,7 +65,7 @@ describe("createTracker", () => {
   });
 
   it("uses navigator.sendBeacon when the page becomes hidden", () => {
-    const beacon = vi.fn();
+    const beacon = vi.fn().mockReturnValue(true);
     Object.defineProperty(navigator, "sendBeacon", { value: beacon, configurable: true });
 
     createTracker({ endpoint: "https://collector.example/event", authKey: "key1", batchSize: 10 });
@@ -79,7 +79,7 @@ describe("createTracker", () => {
   });
 
   it("does not call sendBeacon when the buffer is already empty", () => {
-    const beacon = vi.fn();
+    const beacon = vi.fn().mockReturnValue(true);
     Object.defineProperty(navigator, "sendBeacon", { value: beacon, configurable: true });
 
     createTracker({ endpoint: "https://collector.example/event", authKey: "key1", batchSize: 1 });
@@ -262,7 +262,7 @@ describe("createTracker", () => {
   });
 
   it("flushes immediately via sendBeacon for events tracked while hidden", () => {
-    const beacon = vi.fn();
+    const beacon = vi.fn().mockReturnValue(true);
     Object.defineProperty(navigator, "sendBeacon", { value: beacon, configurable: true });
     const tracker = createTracker({ endpoint: "https://collector.example/event", authKey: "key1", batchSize: 10 });
     beacon.mockClear();

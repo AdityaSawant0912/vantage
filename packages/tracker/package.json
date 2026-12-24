@@ -18,6 +18,14 @@
       "types": "./dist/items.d.ts",
       "import": "./dist/items.js"
     },
+    "./vitals": {
+      "types": "./dist/vitals.d.ts",
+      "import": "./dist/vitals.js"
+    },
+    "./context": {
+      "types": "./dist/context.d.ts",
+      "import": "./dist/context.js"
+    },
     "./iife": "./dist/index.global.js"
   },
   "files": [
@@ -41,5 +49,8 @@
     "tsup": "^8.5.0",
     "typescript": "^5.9.3",
     "vitest": "^3.2.4"
+  },
+  "dependencies": {
+    "web-vitals": "^6.2.3"
   }
 }

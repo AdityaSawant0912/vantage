@@ -2,11 +2,11 @@ import { defineConfig } from "tsup";
 import { defineLibConfig } from "@usevantage/config/tsup";
 
 export default defineConfig([
-  // ESM: the main entry plus the optional modules (`/visibility`, `/items`).
+  // ESM: the main entry plus the optional modules (`/visibility`, `/items`, `/vitals`, `/context`).
   // splitting lets items and visibility share one chunk instead of each
   // bundling its own copy.
   defineLibConfig({
-    entry: ["src/index.ts", "src/visibility.ts", "src/items.ts"],
+    entry: ["src/index.ts", "src/visibility.ts", "src/items.ts", "src/vitals.ts", "src/context.ts"],
     format: ["esm"],
     splitting: true,
     target: "es2020",

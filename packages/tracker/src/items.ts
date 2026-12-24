@@ -33,6 +33,10 @@ export interface ItemTracker {
   destroy(): void;
 }
 
+// ponytail: fixed cutoff; an element kept across a route change and removed within it loses one
+// sub-second impression. Make it an option if a slow-unmounting app reports stray impressions.
+const UNMOUNT_GRACE_MS = 1000;
+
 /** Why a `page.leave` was emitted. */
 type ExitKind = "navigation" | "hidden" | "manual";
 
@@ -59,6 +63,10 @@ function compact(props: Record<string, string | number | boolean | undefined>): 
 export function createItemTracker(tracker: Tracker, options: ItemTrackerOptions = {}): ItemTracker {
   const clock = options.deps?.clock ?? createActivityClock({ idleMs: options.idleMs, now: options.deps?.now });
   const metas = new Map<Element, ItemMeta>();
+  const now = options.deps?.now ?? Date.now;
+  let navigatedAt = -Infinity;
+  /** Elements of the page just left, until the router unmounts them. */
+  const leftBehind = new Set<Element>();
   let pageActiveStart = clock.activeMs();
   let maxScroll = scrollPct();
 
@@ -70,6 +78,9 @@ export function createItemTracker(tracker: Tracker, options: ItemTrackerOptions 
   function emitImpression(m: VisibilityMeasurement, reason: EndReason): void {
     const meta = metas.get(m.el);
     if (!meta) return;
+    // Routers change the URL before unmounting the old page, so its elements are measured
+    // for a moment against the new page view. That isn't an impression of the new page.
+    if (reason === "stopped" && leftBehind.has(m.el) && now() - navigatedAt < UNMOUNT_GRACE_MS) return;
     tracker.track(
       "item.impression",
       compact({
@@ -116,7 +127,12 @@ export function createItemTracker(tracker: Tracker, options: ItemTrackerOptions 
   window.addEventListener("scroll", onScroll, { passive: true });
   document.addEventListener("visibilitychange", onVisibility);
   // Runs before the tracker swaps pv_id, so these events carry the page view they belong to.
-  const offBeforePageview = tracker.onBeforePageview(() => leavePage("navigation"));
+  const offBeforePageview = tracker.onBeforePageview(() => {
+    leavePage("navigation");
+    navigatedAt = now();
+    leftBehind.clear();
+    for (const el of metas.keys()) leftBehind.add(el);
+  });
 
   return {
     observe(el, meta) {
@@ -125,6 +141,7 @@ export function createItemTracker(tracker: Tracker, options: ItemTrackerOptions 
       return () => {
         stopVis(); // fires onEnd synchronously, which still needs the meta
         metas.delete(el);
+        leftBehind.delete(el);
         flush();
       };
     },
@@ -148,6 +165,7 @@ export function createItemTracker(tracker: Tracker, options: ItemTrackerOptions 
       vis.destroy();
       if (!options.deps?.clock) clock.dispose();
       metas.clear();
+      leftBehind.clear();
     },
   };
 }

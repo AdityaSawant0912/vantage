@@ -38,9 +38,12 @@ Or drop the IIFE build straight into HTML — no bundler needed. It exposes a `V
 | `authKey`          | no       | —       | Identifies the source. Sent as `?key=` on every request — see below. Omit it for a [single-source collector](/guides/best-practices/#single-source-mode). |
 | `batchSize`        | no       | `10`    | Events buffered client-side before an automatic flush.                |
 | `flushIntervalMs`  | no       | `5000`  | Max time between flushes, regardless of buffer size.                  |
-| `autoPageview`     | no       | `true`  | Fire a pageview on creation. Set `false` when a router drives pageviews (e.g. Angular). |
+| `autoPageview`     | no       | `true`  | `true`: one pageview on creation. `"spa"`: also one per client-side route change, see [Single-page apps](#single-page-apps). `false`: none, call `trackPageview()` yourself. |
 | `sessionTimeoutMs` | no       | `1800000` | Inactivity before `session_id` rotates. See [Identity & sessions](/guides/identity-and-sessions/). |
-| `persistQueue`     | no       | `false` | Keep unsent events in `localStorage` and retry them on the next page load. See [Delivery](#how-delivery-actually-works). |
+| `persistQueue`     | no       | `false` | Keep unsent events in `localStorage` so they survive the page and are resent on the next load. See [Delivery](#how-delivery-actually-works). |
+| `batch`            | no       | `false` | Send buffered events as one array per request. Needs a collector that accepts arrays, see [Batching](#batching). |
+| `beforeSend`       | no       | —       | Edit or drop each event before it is stored or sent, see [Editing events](#editing-or-dropping-events-with-beforesend). |
+| `startDisabled`    | no       | `false` | Capture and store nothing until `enable()`, see [Consent](#consent-and-privacy-signals). |
 
 ## Tracking events
 
@@ -56,24 +59,91 @@ await tracker.flush(); // force-send whatever's buffered; resolves once the requ
 
 Custom event names must be lowercase dotted segments (`item.click`, `signup_clicked`), up to 64 characters.
 
-`createTracker` fires a pageview automatically on creation — you don't need to call `trackPageview()` yourself on page load. For SPAs, pass `autoPageview: false` and call `trackPageview()` from your router's navigation hook, so the first view isn't counted twice and every route change is.
+`createTracker` fires a pageview automatically on creation — you don't need to call `trackPageview()` yourself on page load. For client-side routing, see [Single-page apps](#single-page-apps).
 
-Every `trackPageview` starts a new page view id. It is readable as `tracker.pageviewId` and attached to later events as the `pv_id` prop. Every event in a page view also carries `seq`, a counter that starts at 0 on the pageview, so you can order events by what the visitor did rather than by arrival. Each pageview carries `prev_pv_id` (the page view it followed, kept in `localStorage` so it survives reloads); it is absent on a visitor's first page view and after `reset()`. Non-pageview events (including `page.leave`) carry the `url` of the page view they belong to, not wherever the router has moved by the time they fire.
+Every `trackPageview` starts a new page view id. It is readable as `tracker.pageviewId` and attached to later events as the `pv_id` prop. Every event in a page view also carries `seq`, a counter that starts at 0 on the pageview, so you can order events by what the visitor did rather than by arrival. Each pageview carries `prev_pv_id`, the page view it followed in the same tab and session (kept in `sessionStorage`, so it survives reloads); it is absent on the first page view of a tab or session and after `reset()`. `referrer` is `document.referrer` on the first page view after a page load, and the previous page's URL after that. Non-pageview events (including `page.leave`) carry the `url` of the page view they belong to, not wherever the router has moved by the time they fire.
 
-## Identity, consent
+## Single-page apps
+
+```ts
+createTracker({ endpoint, autoPageview: "spa" });
+```
+
+This records a pageview on load and on every client-side route change. It watches the browser's History API rather than a specific router, so the same option covers React Router, Next.js and Angular Router.
+
+- A changed path or query counts as a new page for `pushState` and back/forward. For `replaceState` only a changed path does, because apps also use it to sync filters into the query.
+- In-page anchors (`#section`) don't count; hash routes (`#/users`) do.
+- A redirect done by rendering, such as React Router's `<Navigate replace>`, is two route changes and records two pageviews.
+
+If you need something else, use `autoPageview: false` and call `trackPageview()` from your router. Don't combine that with `"spa"`, or each route is counted twice.
+
+**React:** create the tracker once in its own browser-only module, not inside a component. React's Strict Mode runs effects twice in development, which would create two trackers.
+
+```ts
+// tracker.ts, imported from your client entry point
+export const tracker = createTracker({ endpoint, autoPageview: "spa" });
+```
+
+In Next.js that module must not run on the server. Import it from a client component's effect: `useEffect(() => void import("./tracker"), [])`; a module runs only once, however often it is imported.
+
+**Angular:** create it outside Angular's zone. The tracker's flush timer otherwise triggers change detection and keeps the app from ever becoming stable. (Zoneless apps don't need the wrapper, but it does no harm.)
+
+```ts
+export const TRACKER = new InjectionToken<Tracker>("tracker", {
+  providedIn: "root",
+  factory: () => inject(NgZone).runOutsideAngular(() => createTracker({ endpoint, autoPageview: "spa" })),
+});
+```
+
+Inject `TRACKER` in the root component so it exists before the first navigation.
+
+## Identity
 
 ```ts
 tracker.identify("user-42"); // once, at sign-in; later events carry user_id
 tracker.reset();             // at logout: new anon_id and session_id, user_id forgotten
-tracker.disable();           // consent withdrawn: stop capture, drop the buffer
-tracker.enable();
 ```
 
 See [Identity & sessions](/guides/identity-and-sessions/) for how the ids work.
 
+## Consent and privacy signals
+
+The tracker captures nothing while the browser sends **[Global Privacy Control](https://www.w3.org/TR/gpc/)** (`navigator.globalPrivacyControl`) or its older predecessor **Do Not Track** (`navigator.doNotTrack`). It sends no events, stores no ids, and removes any it stored on an earlier visit. There is no option to override this, and `enable()` doesn't either. `tracker.enabled` is `false` in that case, which is the first thing to check if you see no events in your own browser: some privacy-focused browsers and extensions send the signal.
+
+To ask for consent first, start opted out:
+
+```ts
+const tracker = createTracker({ endpoint, startDisabled: true });
+
+if (userHasConsented()) tracker.enable(); // on every page load that has consent
+onConsentWithdrawn(() => tracker.disable()); // stops capture, drops unsent events
+```
+
+- Until `enable()`, nothing is sent or stored.
+- `enable()` then fires the automatic pageview for the current page, unless `autoPageview` is `false`. An `identify()` made earlier takes effect at that point.
+- The tracker doesn't remember the visitor's choice; your consent tool does.
+- `disable()` stops capture but leaves the visitor's ids stored. Call `reset()` as well to remove them.
+
+## Editing or dropping events with `beforeSend`
+
+```ts
+createTracker({
+  endpoint,
+  beforeSend(event) {
+    if (event.url.includes("/admin")) return null; // drop
+    const strip = (u: string) => u.split("?")[0]!;
+    return { ...event, url: strip(event.url), referrer: event.referrer && strip(event.referrer) };
+  },
+});
+```
+
+The tracker sends full URLs, so use this if yours can contain tokens or personal data. Clean `referrer` as well as `url`: in a single-page app it holds the previous page's URL.
+
+It runs once per event, before the event is buffered or written to `persistQueue`, and must be synchronous. If it throws, the event is dropped and the error logged.
+
 ## Impressions, visible time and clicks (optional modules)
 
-Two opt-in subpath exports sit beside the core tracker; the drop-in IIFE build does not include them.
+These two opt-in subpath exports sit beside the core tracker, as do [web vitals and device context](#web-vitals-and-device-context-optional-modules). The drop-in IIFE build includes none of them.
 
 ### `@usevantage/tracker/visibility`
 
@@ -126,7 +196,7 @@ stop(); // emits this element's impression and flushes
 
 Values are raw measurements: whether an impression counts as "viewable" is decided where you read the data, not in the browser. Each event is one flat row, one event per item, so `props` stays within its limits.
 
-The module listens for `tracker.trackPageview()` (through `tracker.onBeforePageview`) so impressions and `page.leave` are stamped with the page view they belong to. In a SPA, call `stop()` for the old page's elements **before** `trackPageview()` — otherwise the element's measurement has already restarted for the new page and emits a near-empty impression against it. If your router changes pages without calling `trackPageview`, call `items.endPage()` yourself. `page.leave` also fires each time the tab is hidden, not only on close, so expect more than one per page view.
+The module listens for `tracker.trackPageview()` (through `tracker.onBeforePageview`) so impressions and `page.leave` are stamped with the page view they belong to. Routers usually change the URL before they unmount the old page, so an element from the old page that is stopped within a second of the route change isn't reported again for the new one. If your router changes pages without calling `trackPageview`, call `items.endPage()` yourself. `page.leave` also fires each time the tab is hidden, not only on close, so expect more than one per page view.
 
 #### Recipe: Angular directive
 
@@ -149,7 +219,28 @@ export class TrackItemDirective implements OnInit, OnDestroy {
 <article [skTrackItem]="{ itemType: 'post', itemId: post.id, feed: 'news', position: i }">…</article>
 ```
 
-Create the tracker with `autoPageview: false` and call `trackPageview()` from the router's `NavigationEnd`; destroyed components call `stop()` first, so the order above holds.
+Create the tracker as shown in [Single-page apps](#single-page-apps).
+
+## Web vitals and device context (optional modules)
+
+```ts
+import { trackWebVitals } from "@usevantage/tracker/vitals";
+import { trackContext } from "@usevantage/tracker/context";
+
+trackWebVitals(tracker);
+trackContext(tracker);
+```
+
+Call each once, right after creating the tracker.
+
+| Event | When | Props |
+| --- | --- | --- |
+| `web.vital` | once per metric; LCP, INP and CLS when the page is hidden | `metric` (`LCP`, `INP`, `CLS`, `FCP`, `TTFB`), `value` (ms; unitless for CLS), `rating` (`good`, `needs-improvement`, `poor`), `navigation_type` |
+| `session.context` | once per session, shared by all tabs | `browser`, `browser_version`, `os`, `device` (`desktop`, `mobile`, `tablet`), `screen`, `viewport`, `language`, `timezone` |
+
+- Web vitals are measured with Google's [`web-vitals`](https://github.com/GoogleChrome/web-vitals) library. They describe the page load, so in a single-page app they carry the `pv_id` and `url` of the first page view. Browsers that don't support a metric don't report it. A page restored from the back/forward cache can report a metric again.
+- Device details are sent once per session instead of on every event. Join them to other events by `session_id`.
+- Country needs the visitor's IP address, which the browser doesn't know. [Add it in the collector](/guides/best-practices/#adding-country).
 
 ## Custom fields with `props`
 
@@ -164,7 +255,17 @@ tracker.trackPageview(undefined, { experiment: "pricing-v2" });
 
 ## How delivery actually works
 
-"Batching" here is client-side buffering and flush *timing*, not a bulk wire format. Each event still validates and posts individually — `VantageEvent` only describes one event, not an array. What batching gets you is fewer network requests: events pile up in memory and go out together when `batchSize` or `flushIntervalMs` is hit, not on every single call to `track()`.
+Events are buffered in memory and flushed together when `batchSize` or `flushIntervalMs` is hit. By default a flush sends one request per event.
+
+### Batching
+
+```ts
+createTracker({ endpoint, authKey, batch: true });
+```
+
+With `batch`, a flush sends a JSON array instead: up to 50 events or about 60 KB per request, so it fits the browser's limit for requests that outlive the page.
+
+**Update the collector before turning this on.** `Handler.ingest` accepts arrays from the same `@usevantage/core` release that added this option; older versions answer `400`, and the tracker drops what gets a `400`. If your transport caps the raw request size, allow at least 64 KB. See [Handling `IngestResult`](/guides/best-practices/#handling-ingestresult) for how partly invalid batches are reported.
 
 The auth key travels as a URL query param (`?key=...`) rather than a header, because `navigator.sendBeacon` — used for the tab-close flush — can't set custom headers, and both transports need to authenticate the same way. If your collector sits behind something that strips query strings or logs full URLs (careful with the latter — see [Best practices](/guides/best-practices/#dont-log-auth-keys)), account for that.
 
@@ -173,7 +274,13 @@ Two delivery paths:
 - **Normal flush** (interval elapsed, or `batchSize` reached, or `flush()` called): `fetch` with `keepalive: true`.
 - **Tab hidden** (`visibilitychange` → `hidden`, e.g. closing or backgrounding the tab): `navigator.sendBeacon`, which survives page unload in a way a normal `fetch` might not. Events tracked while the page is already hidden skip the buffer and go out immediately the same way.
 
-By default delivery is best-effort: a failed `fetch` is swallowed and not retried. If you're seeing meaningful event loss in the field, turn on `persistQueue`.
+### Retries
+
+A send that fails for a temporary reason (network error, `408`, `429`, `5xx`, or a `sendBeacon` the browser refused) is retried while the page is open, up to 8 times over roughly 10 minutes, with growing and randomised delays. It retries at once when the browser comes back online, and hands waiting events to `sendBeacon` when the page is hidden. At most 200 events wait; the oldest are dropped first. Any other `4xx` is final.
+
+A `Retry-After` header in seconds is respected, but for a collector on another origin the browser only shows it if the response also has `Access-Control-Expose-Headers: Retry-After`.
+
+Events still waiting when the page closes are lost unless you turn on `persistQueue`.
 
 ### `persistQueue`
 
@@ -183,10 +290,10 @@ createTracker({ endpoint, authKey, persistQueue: true });
 
 Every event is written to `localStorage` (`vantage_queue`) when it is tracked and removed once delivery is settled. On the next page load the tracker resends whatever is still there.
 
-- **Removed:** the collector answered `2xx`, or `4xx` (a bad key or invalid event will never succeed, so retrying is pointless), or the browser accepted a `sendBeacon`.
-- **Kept:** a network error or a `5xx`, or a `sendBeacon` the browser refused.
+- **Removed:** the collector answered `2xx`, or a final `4xx` (a bad key or invalid event will never succeed, so retrying is pointless), or the browser accepted a `sendBeacon`.
+- **Kept:** a network error, `408`, `429` or `5xx`, or a `sendBeacon` the browser refused.
 - **Capped at 200 events**; the oldest are dropped first.
-- **Retries happen on the next load only** — there is no in-page retry timer. A visitor who never comes back never delivers.
+- **Resent on the next load**, in addition to the in-page retries above. A visitor who never comes back never delivers.
 - **Safe to resend:** every event keeps its `event_id`, and stores are [idempotent by `event_id`](/guides/adapters/#storeadapter), so a resend that did arrive the first time doesn't duplicate. A `sendBeacon` that the browser queued but the network dropped is the one case this can't recover, because the browser doesn't report the outcome.
 - **Consent:** `disable()` also clears the persisted queue, so events captured before consent was withdrawn are never sent later.
 - Events keep the `timestamp` they were captured with, so late arrivals are still placed at the right time; use `receivedAt` to see when the collector got them.

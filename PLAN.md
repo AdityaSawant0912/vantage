@@ -165,6 +165,39 @@ major bump (no deployments to migrate). Decisions:
 
 ---
 
+## 9. Tracker hardening and batch ingest
+
+Prompted by a comparison with PostHog and Umami. Decisions:
+
+- **Page view chain is per tab and per session** (`sessionStorage`); identity
+  stays shared by all tabs and is re-read from `localStorage` per event.
+- **Global Privacy Control and Do Not Track always win.** No capture, no stored
+  ids, no option to override, and `enable()` doesn't either.
+- **Batch ingest is an array body on `Handler.ingest`**, not a new method or a
+  schema change (`EVENT_SCHEMA_VERSION` stays 2). `QueueAdapter.push` still
+  takes one event, so no adapter changed. Invalid events don't sink valid ones.
+  The tracker's `batch` is off by default because an older collector rejects
+  arrays and tracker and collector deploy independently.
+- **SPA page views watch the History API** instead of shipping React/Angular
+  wrappers; checked against React Router 8 and Angular Router 22.
+- **Device context and web vitals are optional tracker modules** sending plain
+  custom events (`session.context` once per session, `web.vital`). Country is
+  added to `session.context` by the collector's transport; `Handler` still has
+  no enrichment hook (§8).
+- `adapter-postgres` creates a `(source_id, timestamp)` index.
+
+## 10. Future improvements (not scheduled)
+
+- **Cookieless mode.** Count visitors without storing ids: the tracker sends
+  none, and the server derives a daily id from a hash of IP, user agent and a
+  rotating salt. Needs a decision on where that hash is made (`Handler` sees
+  neither IP nor user agent) and makes returning visitors look new after each
+  rotation. Must keep honoring privacy signals.
+- **Read path.** How to query and display the data is up to whoever runs
+  Vantage, so `StoreAdapter` stays write-only. Optional read helpers may come later.
+
+---
+
 ## Resolved: what fell short with Optimus
 
 Docs drift — Optimus's API docs were hand-maintained and updated after

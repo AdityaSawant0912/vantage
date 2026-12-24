@@ -9,11 +9,11 @@ Schema v2 promotes the ids every consumer needs out of `props` into core fields.
 
 | Field | Lives | Rotates |
 | --- | --- | --- |
-| `anon_id` | `localStorage` (in-memory fallback if storage throws) | On `tracker.reset()` |
-| `session_id` | `localStorage` | After `sessionTimeoutMs` (default 30 min) of inactivity, or on `reset()` |
+| `anon_id` | `localStorage`, shared by all tabs (in-memory fallback if storage throws) | On `tracker.reset()` |
+| `session_id` | `localStorage`, shared by all tabs | After `sessionTimeoutMs` (default 30 min) without an event in any tab, or on `reset()` |
 | `event_id` | One UUID per event | Always — it is the idempotency key |
 | `pv_id` | A `props` entry, not a core field | On every `trackPageview` |
-| `prev_pv_id` | A `props` entry on pageview events; `localStorage` | Set to the previous `pv_id`; cleared on `reset()` |
+| `prev_pv_id` | A `props` entry on pageview events; `sessionStorage`, per tab | Set to the tab's previous `pv_id`; absent when the session changed or after `reset()` |
 | `seq` | A `props` entry on every event in a page view | Restarts at 0 on every `trackPageview` |
 
 ## Linking a visitor to a user
@@ -26,7 +26,9 @@ tracker.identify("user-42");
 
 `user_id` is optional on every event type and validated (1–256 characters) whenever it is present; it is required only on `identify`. The schema version is unchanged (still 2), since a v2 event without it stays valid.
 
-On logout call `tracker.reset()`: it rotates both `anon_id` and `session_id` and forgets the `user_id`, so the next person on the same browser isn't linked to the previous user.
+On logout call `tracker.reset()`: it rotates both `anon_id` and `session_id` and forgets the `user_id`, so the next person on the same browser isn't linked to the previous user. Ids are read from storage for every event, so other open tabs follow a login, logout or session change immediately.
+
+Visitors whose browser sends Global Privacy Control or Do Not Track get no ids at all; see [Consent and privacy signals](/guides/tracker/#consent-and-privacy-signals).
 
 ## Idempotency
 
@@ -38,7 +40,7 @@ On logout call `tracker.reset()`: it rotates both `anon_id` and `session_id` and
 
 ## Limits
 
-Handler rejects with `400` when `props` has more than 32 keys, a key over 64 characters, a string value over 512 characters, or when the whole body exceeds 8 KB. The same numbers are exported as `EVENT_LIMITS` from `@usevantage/core`. Handler measures the parsed body; cap the raw request size in your transport too.
+Handler rejects with `400` when `props` has more than 32 keys, a key over 64 characters, a string value over 512 characters, or when an event exceeds 8 KB. An array body may hold up to 100 events, each checked against these limits on its own. The same numbers are exported as `EVENT_LIMITS` from `@usevantage/core`. Handler measures the parsed body; cap the raw request size in your transport too.
 
 Every limit can be overridden with an env var, read once when `@usevantage/core` is imported. Invalid (non-integer or ≤ 0) values are ignored.
 
@@ -50,7 +52,8 @@ Every limit can be overridden with an env var, read once when `@usevantage/core`
 | `VANTAGE_MAX_PROPS_KEYS` | 32 |
 | `VANTAGE_MAX_PROPS_KEY_LENGTH` | 64 |
 | `VANTAGE_MAX_PROPS_STRING_LENGTH` | 512 |
-| `VANTAGE_MAX_BODY_BYTES` | 8192 |
+| `VANTAGE_MAX_BODY_BYTES` (per event) | 8192 |
+| `VANTAGE_MAX_BATCH_SIZE` (events per array body) | 100 |
 
 To allow 2000-char prop strings, raise both `VANTAGE_MAX_PROPS_STRING_LENGTH` and `VANTAGE_MAX_BODY_BYTES`, or the 8 KB body cap rejects first.
 
