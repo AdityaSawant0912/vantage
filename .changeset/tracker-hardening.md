@@ -20,4 +20,5 @@
 
 **Fixed**
 
+- `prev_pv_id` (added in 5.1.0) now links only page views of the same tab and session. It was kept in `localStorage`, so a page could be chained to one open in another tab, or to a visit long past. It now lives in `sessionStorage` and is absent on the first page view of a tab or session.
 - `@usevantage/tracker/items` no longer reports elements of the previous page as impressions of the new one when a router unmounts them after changing the URL.
