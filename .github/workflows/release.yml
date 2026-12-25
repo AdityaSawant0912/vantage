@@ -12,6 +12,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      id-token: write # npm trusted publishing
     steps:
       - uses: actions/checkout@v4
 
@@ -26,9 +27,10 @@ jobs:
 
       - run: pnpm build
 
+      # No NPM_TOKEN: npm trusts this repo + this workflow's filename (set per
+      # package on npmjs.com), so renaming the file breaks publishing.
       - uses: changesets/action@v1
         with:
           publish: pnpm release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
