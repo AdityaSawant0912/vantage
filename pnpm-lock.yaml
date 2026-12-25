@@ -232,8 +232,8 @@ importers:
         specifier: ^0.35.2
         version: 0.35.3(astro@5.18.2(@types/node@24.13.3)(ioredis@5.11.1(supports-color@7.2.0))(rollup@4.63.1)(supports-color@7.2.0)(typescript@5.9.3)(yaml@2.9.0))(supports-color@7.2.0)
       '@usevantage/tracker':
-        specifier: ^5.1.0
-        version: 5.1.0(@usevantage/core@2.3.0)
+        specifier: workspace:*
+        version: link:../../packages/tracker
       astro:
         specifier: ^5.15.5
         version: 5.18.2(@types/node@24.13.3)(ioredis@5.11.1(supports-color@7.2.0))(rollup@4.63.1)(supports-color@7.2.0)(typescript@5.9.3)(yaml@2.9.0)
@@ -1684,14 +1684,6 @@ packages:
   '@ungap/structured-clone@1.4.0':
     resolution: {integrity: sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ==}
 
-  '@usevantage/core@2.3.0':
-    resolution: {integrity: sha512-Fk+gzX5iFZnSHEbxUjYaj3wPizQdMUj1KwVpjOpjLSzUqAe6G3iQD9NoxQRw05kaBYshhntDS0+MXLs5xT3NFg==}
-
-  '@usevantage/tracker@5.1.0':
-    resolution: {integrity: sha512-pYrqX0v5YIfaMCswyay6IaNPOXiegCNJepbFnMrJEHSQxfHVLvxyvESLTgp7sO9LRFB0SXA6mJVxkGCdfmD/aQ==}
-    peerDependencies:
-      '@usevantage/core': ^2.3.0
-
   '@vitest/expect@3.2.7':
     resolution: {integrity: sha512-E8eBXaKibuvH2pSZErOjdVb5vF4PbKYcrnluBTYxEk1l/VhhwZg1kZQsdtjq+CsF5CFydf2Rdkz7jDHKSisi3w==}
 
@@ -2969,6 +2961,7 @@ packages:
 
   node-abort-controller@3.1.1:
     resolution: {integrity: sha512-AGK2yQKIjRuqnc6VkX2Xj5d+QW8xZ87pa1UK6yA6ouUyuxfHuMP6umE5QK7UmTeOAymo+Zx1Fxiuw9rVx8taHQ==}
+    deprecated: This package is no longer needed on supported Node.js versions. Node.js 16+ includes AbortController and AbortSignal as built-in globals. All Node.js versions requiring this polyfill are end-of-life. Use the built-in globals instead.
 
   node-fetch-native@1.6.7:
     resolution: {integrity: sha512-g9yhqoedzIUm0nTnTqAQvueMPVOuIY16bqgAJJC8XOOubYFNwz6IER9qs0Gq2Xd0+CecCKFjtdDTMA4u4xG06Q==}
@@ -5157,12 +5150,6 @@ snapshots:
       eslint-visitor-keys: 5.0.1
 
   '@ungap/structured-clone@1.4.0': {}
-
-  '@usevantage/core@2.3.0': {}
-
-  '@usevantage/tracker@5.1.0(@usevantage/core@2.3.0)':
-    dependencies:
-      '@usevantage/core': 2.3.0
 
   '@vitest/expect@3.2.7':
     dependencies:

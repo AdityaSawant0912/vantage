@@ -4,13 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
+    "dev": "pnpm --filter \"docs^...\" build && astro dev",
+    "build": "pnpm --filter \"docs^...\" build && astro build",
     "preview": "astro preview"
   },
   "dependencies": {
     "@astrojs/starlight": "^0.35.2",
-    "@usevantage/tracker": "^5.1.0",
+    "@usevantage/tracker": "workspace:*",
     "astro": "^5.15.5",
     "starlight-typedoc": "^0.21.1",
     "typedoc": "^0.28.15"
