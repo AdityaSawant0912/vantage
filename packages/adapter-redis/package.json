@@ -5,6 +5,11 @@
   "type": "module",
   "sideEffects": false,
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AdityaSawant0912/vantage.git",
+    "directory": "packages/adapter-redis"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
