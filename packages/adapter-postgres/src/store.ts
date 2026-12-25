@@ -12,7 +12,8 @@ export interface PostgresStoreAdapterOptions {
 
 /**
  * Creates its table and a `(source_id, timestamp)` index for time-range
- * reads on first use (CREATE ... IF NOT EXISTS) — a real
+ * reads when constructed (CREATE ... IF NOT EXISTS), under an advisory lock
+ * so several processes can start against the same database at once — a real
  * migration tool is a self-hoster's concern, not this adapter's; this is
  * just enough to make the package usable out of the box.
  */
@@ -21,7 +22,7 @@ export class PostgresStoreAdapter implements StoreAdapter {
   private readonly table: string;
   private readonly ready: Promise<void>;
 
-  /** Validates the table name and opens the pool; the table is created lazily on first write. */
+  /** Validates the table name and opens the pool; table setup starts right away and the first query waits for it. */
   constructor(options: PostgresStoreAdapterOptions) {
     const table = options.table ?? "vantage_events";
     if (!VALID_TABLE_NAME.test(table)) {
@@ -38,7 +39,11 @@ export class PostgresStoreAdapter implements StoreAdapter {
     // data migration). Idempotency is unique per (source_id, event_id), not
     // event_id alone, so one tenant can't suppress another's event by
     // replaying its id.
+    // IF NOT EXISTS isn't safe against a concurrent CREATE (it can still fail
+    // with a duplicate key error), hence the lock. pg runs the whole string as
+    // one transaction, so the lock is held until the setup commits.
     await this.pool.query(`
+      SELECT pg_advisory_xact_lock(hashtext('${this.table}'));
       CREATE TABLE IF NOT EXISTS ${this.table} (
         id BIGSERIAL PRIMARY KEY,
         source_id TEXT NOT NULL,

@@ -35,3 +35,28 @@ it("indexes (source_id, timestamp), also on a table created before the index exi
     await pool.end();
   }
 });
+
+it("lets several adapters set up the same table at once, new or missing its index", async () => {
+  const pool = new Pool({ connectionString: connection });
+  const startTogether = async (table: string): Promise<void> => {
+    const adapters = Array.from({ length: 4 }, () => new PostgresStoreAdapter({ connection, table }));
+    const results = await Promise.allSettled(adapters.map((a) => a.getEvents("s")));
+    await Promise.all(adapters.map((a) => a.close()));
+    expect(results.flatMap((r) => (r.status === "rejected" ? [String(r.reason)] : []))).toEqual([]);
+  };
+  try {
+    // Several rounds: a single one can miss the race by luck.
+    for (let round = 0; round < 5; round++) {
+      const table = `vantage_test_${randomUUID().replace(/-/g, "_")}`;
+      try {
+        await startTogether(table);
+        await pool.query(`DROP INDEX ${table}_time_idx`);
+        await startTogether(table);
+      } finally {
+        await pool.query(`DROP TABLE IF EXISTS ${table}`);
+      }
+    }
+  } finally {
+    await pool.end();
+  }
+});
