@@ -1,4 +1,4 @@
-import { resolveLimits, validateEvent, type EventLimits } from "./event.js";
+import { resolveLimits, validateEvent, type EventLimits, type VantageEvent } from "./event.js";
 import type { QueueAdapter } from "./queue-adapter.js";
 import type { SourceId } from "./source.js";
 
@@ -35,19 +35,30 @@ function resolveSourceResolver(options: HandlerOptions): (authKey: string) => So
 export interface IngestRequest {
   /** Caller-supplied credential, resolved to a sourceId via `HandlerOptions.resolveSourceId`. Ignored in single-source mode (`HandlerOptions.sourceId`). */
   authKey?: string;
-  /** Parsed JSON body — parsing itself is the caller's (transport's) job. */
+  /** Parsed JSON body: one event, or an array of up to `maxBatchSize` events. Parsing itself is the caller's (transport's) job. */
   body: unknown;
 }
 
 /**
  * Outcome of `ingest`: 202 once enqueued, 400 on schema errors, 401 for an
  * unresolvable auth key (never in single-source mode), 500 if the queue adapter rejected the push.
+ *
+ * For an array body, valid events are enqueued even if others are not: 202 then lists the
+ * invalid ones in `rejected`, and 400 means none was valid. 500 means at least one push failed;
+ * resend the whole batch, since stores ignore an `event_id` they already have.
  */
 export type IngestResult =
-  | { status: 202 }
+  | { status: 202; rejected?: RejectedEvent[] }
   | { status: 400; errors: string[] }
   | { status: 401 }
   | { status: 500; error: string };
+
+/** One invalid event of an array body. */
+export interface RejectedEvent {
+  /** Position in the submitted array. */
+  index: number;
+  errors: string[];
+}
 
 export interface HandlerOptions {
   /** Where validated, scoped events are enqueued. */
@@ -70,7 +81,8 @@ export interface HandlerOptions {
  * resolve the auth key to a sourceId, validate the event shape, enqueue
  * it scoped to that source. Stateless — safe to run N-wide behind a load
  * balancer from day one, with no dependency on which QueueAdapter is
- * wired in.
+ * wired in. An array body is a batch: each event is validated and pushed
+ * on its own, so adapters still only ever see single events.
  *
  * @param options - Queue adapter and auth-key resolver to wire up.
  * @returns An object exposing `ingest(request)`.
@@ -78,26 +90,46 @@ export interface HandlerOptions {
 export function createHandler(options: HandlerOptions): { ingest(request: IngestRequest): Promise<IngestResult> } {
   const limits = resolveLimits(options.limits);
   const resolveSource = resolveSourceResolver(options);
+
+  function check(body: unknown): { ok: true; event: VantageEvent } | { ok: false; errors: string[] } {
+    // Measured on the parsed body; a raw-bytes cap before JSON.parse is the transport's job.
+    const bodyBytes = utf8ByteLength(JSON.stringify(body) ?? "");
+    if (bodyBytes > limits.maxBodyBytes) return { ok: false, errors: [`body exceeds ${limits.maxBodyBytes} bytes`] };
+    return validateEvent(body, limits);
+  }
+
   return {
     async ingest(request) {
       const sourceId = await resolveSource(request.authKey ?? "");
       if (!sourceId) return { status: 401 };
 
-      // Measured on the parsed body; a raw-bytes cap before JSON.parse is the transport's job.
-      const bodyBytes = utf8ByteLength(JSON.stringify(request.body) ?? "");
-      if (bodyBytes > limits.maxBodyBytes) {
-        return { status: 400, errors: [`body exceeds ${limits.maxBodyBytes} bytes`] };
+      const isBatch = Array.isArray(request.body);
+      const bodies: unknown[] = isBatch ? (request.body as unknown[]) : [request.body];
+      if (bodies.length === 0) return { status: 400, errors: ["batch must contain at least one event"] };
+      if (isBatch && bodies.length > limits.maxBatchSize) {
+        return { status: 400, errors: [`batch must have at most ${limits.maxBatchSize} events`] };
       }
 
-      const result = validateEvent(request.body, limits);
-      if (!result.ok) return { status: 400, errors: result.errors };
+      const events: VantageEvent[] = [];
+      const rejected: RejectedEvent[] = [];
+      bodies.forEach((body, index) => {
+        const result = check(body);
+        if (result.ok) events.push(result.event);
+        else rejected.push({ index, errors: result.errors });
+      });
+      if (events.length === 0) {
+        return { status: 400, errors: rejected.flatMap((r) => (isBatch ? r.errors.map((e) => `[${r.index}] ${e}`) : r.errors)) };
+      }
 
-      try {
-        await options.queueAdapter.push({ ...result.event, sourceId, receivedAt: Date.now() });
-        return { status: 202 };
-      } catch (err) {
+      const receivedAt = Date.now();
+      // allSettled, not all: report failure only once every push has finished, so nothing is still in flight.
+      const pushes = await Promise.allSettled(events.map(async (event) => options.queueAdapter.push({ ...event, sourceId, receivedAt })));
+      const failure = pushes.find((p) => p.status === "rejected");
+      if (failure) {
+        const err: unknown = failure.reason;
         return { status: 500, error: err instanceof Error ? err.message : String(err) };
       }
+      return rejected.length > 0 ? { status: 202, rejected } : { status: 202 };
     },
   };
 }

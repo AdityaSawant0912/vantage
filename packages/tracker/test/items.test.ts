@@ -41,6 +41,26 @@ describe("createItemTracker", () => {
     vi.restoreAllMocks();
   });
 
+  it("doesn't credit the new page with elements unmounted right after navigation, but does with ones that stay", () => {
+    const gone = document.createElement("div");
+    const kept = document.createElement("div");
+    const stopGone = items.observe(gone, { itemType: "post", itemId: "gone" });
+    const stopKept = items.observe(kept, { itemType: "nav", itemId: "kept" });
+    for (const el of [gone, kept]) MockIntersectionObserver.last.fire(el, true, 1);
+    vi.advanceTimersByTime(2000);
+
+    tracker.trackPageview("https://example.test/next");
+    const oldPageCount = names().filter((n) => n === "item.impression").length;
+    vi.advanceTimersByTime(50);
+    stopGone();
+    vi.advanceTimersByTime(3000);
+    stopKept();
+
+    const impressions = sent().filter((e) => e.name === "item.impression");
+    expect(oldPageCount).toBe(2);
+    expect(impressions.slice(2).map((e) => e.props?.item_id)).toEqual(["kept"]);
+  });
+
   it("emits a flat item.impression with raw measurements when stop() is called", () => {
     const el = document.createElement("div");
     const stop = items.observe(el, { itemType: "post", itemId: "665f", placement: "feed", feed: "news", position: 7 });

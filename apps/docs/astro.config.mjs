@@ -8,7 +8,7 @@ import { createStarlightTypeDocPlugin } from "starlight-typedoc";
 const apiPackages = [
   { label: "@usevantage/core", dir: "core", output: "api/core" },
   // `entries` lists extra subpath entry points (e.g. `@usevantage/tracker/items`) documented alongside `index`.
-  { label: "@usevantage/tracker", dir: "tracker", output: "api/tracker", entries: ["index", "visibility", "items"] },
+  { label: "@usevantage/tracker", dir: "tracker", output: "api/tracker", entries: ["index", "visibility", "items", "vitals", "context"] },
   { label: "@usevantage/adapter-memory", dir: "adapter-memory", output: "api/adapter-memory" },
   { label: "@usevantage/adapter-redis", dir: "adapter-redis", output: "api/adapter-redis" },
   { label: "@usevantage/adapter-postgres", dir: "adapter-postgres", output: "api/adapter-postgres" },

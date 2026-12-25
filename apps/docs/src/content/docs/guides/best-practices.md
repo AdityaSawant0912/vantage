@@ -35,15 +35,36 @@ The tracker sends the auth key as a URL query param (`?key=...`), not a header �
 
 ```ts
 type IngestResult =
-  | { status: 202 }
+  | { status: 202; rejected?: { index: number; errors: string[] }[] }
   | { status: 400; errors: string[] }
   | { status: 401 }
   | { status: 500; error: string };
 ```
 
 - **`400`** — the event failed `validateEvent`. `errors` is a list of every rule that failed, not just the first — useful to surface directly during tracker development, but don't leak them to arbitrary internet traffic in production if you're worried about probing.
+- **Array bodies** — each event is validated on its own. Valid events are queued even if others aren't; a `202` then lists the invalid ones in `rejected`, so log that. `400` means none was valid, the array was empty, or it had more than `maxBatchSize` events.
 - **`401`** — `resolveSourceId` returned nothing. Don't retry client-side; it means the key is wrong or revoked.
-- **`500`** — `queueAdapter.push()` rejected. This is the fixed cross-adapter failure mode (see [push() delivery semantics](/guides/adapters/#queueadapter)) — treat it as "the event did not make it onto the queue," full stop, regardless of which adapter is wired in.
+- **`500`** — `queueAdapter.push()` rejected. This is the fixed cross-adapter failure mode (see [push() delivery semantics](/guides/adapters/#queueadapter)) — treat it as "the event did not make it onto the queue," full stop, regardless of which adapter is wired in. For an array body it means at least one event didn't; resend the whole array, since stores ignore an `event_id` they already have.
+
+## Adding country {#adding-country}
+
+The [context module](/guides/tracker/#web-vitals-and-device-context-optional-modules) sends one `session.context` event per session with browser, OS and device. Country has to come from the request, so add it in your transport before calling `ingest`. That way the lookup runs once per session, and neither `core` nor the store ever sees the IP address:
+
+```ts
+function addCountry(body: unknown, country: string | null): unknown {
+  if (Array.isArray(body)) return body.map((event) => addCountry(event, country));
+  const event = body as { name?: unknown; props?: object } | null;
+  if (event?.name !== "session.context") return body;
+  return { ...event, props: { ...event.props, country } }; // overwrites anything the client claimed
+}
+
+// Many hosts and CDNs set a header, e.g. "cf-ipcountry" (Cloudflare) or "x-vercel-ip-country" (Vercel).
+// Otherwise look the IP address up in a GeoIP database.
+const country = req.headers.get("x-vercel-ip-country");
+await handler.ingest({ authKey, body: addCountry(body, country) });
+```
+
+Only trust such a header if your own proxy or host sets it; a client can send any header to a server it reaches directly.
 
 ## Identify once, keep personal data out of `props`
 

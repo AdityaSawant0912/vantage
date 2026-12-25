@@ -13,7 +13,10 @@ export interface EventLimits {
   maxPropsKeys: number;
   maxPropsKeyLength: number;
   maxPropsStringLength: number;
+  /** Size cap of one event (each event of a batch is measured on its own). */
   maxBodyBytes: number;
+  /** Most events accepted in one array body. */
+  maxBatchSize: number;
 }
 
 // Core's lib config has no Node types; declare only what envLimit touches (absent in browsers).
@@ -31,8 +34,8 @@ function envLimit(name: string, fallback: number): number {
  * raised or lowered at startup via an env var (read once, at import):
  * `VANTAGE_MAX_ID_LENGTH`, `VANTAGE_MAX_USER_ID_LENGTH`, `VANTAGE_MAX_NAME_LENGTH`,
  * `VANTAGE_MAX_PROPS_KEYS`, `VANTAGE_MAX_PROPS_KEY_LENGTH`,
- * `VANTAGE_MAX_PROPS_STRING_LENGTH`, `VANTAGE_MAX_BODY_BYTES`. Invalid values
- * are ignored. Raising a string limit past the body cap also needs a higher
+ * `VANTAGE_MAX_PROPS_STRING_LENGTH`, `VANTAGE_MAX_BODY_BYTES`,
+ * `VANTAGE_MAX_BATCH_SIZE`. Invalid values are ignored. Raising a string limit past the body cap also needs a higher
  * `VANTAGE_MAX_BODY_BYTES`.
  */
 export const EVENT_LIMITS: EventLimits = {
@@ -43,6 +46,7 @@ export const EVENT_LIMITS: EventLimits = {
   maxPropsKeyLength: envLimit("VANTAGE_MAX_PROPS_KEY_LENGTH", 64),
   maxPropsStringLength: envLimit("VANTAGE_MAX_PROPS_STRING_LENGTH", 512),
   maxBodyBytes: envLimit("VANTAGE_MAX_BODY_BYTES", 8192),
+  maxBatchSize: envLimit("VANTAGE_MAX_BATCH_SIZE", 100),
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
