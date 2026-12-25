@@ -1,5 +1,17 @@
 # @usevantage/adapter-postgres
 
+## 6.0.0
+
+### Minor Changes
+
+- d9baa73: The table now gets a `(source_id, timestamp)` index for time-range queries. It is also added to existing tables the first time the adapter starts, which blocks writes to the table while it builds; on a large table, create `<table>_time_idx` yourself with `CREATE INDEX CONCURRENTLY` before upgrading.
+
+### Patch Changes
+
+- 2961b02: Fix a startup race: when several processes set up the same table at once, one could fail with `duplicate key value violates unique constraint` and then reject every write until it was restarted. Setup now takes a Postgres advisory lock.
+- Updated dependencies [bd64b9c]
+  - @usevantage/core@2.4.0
+
 ## 5.0.0
 
 ### Patch Changes

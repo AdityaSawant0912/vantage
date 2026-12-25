@@ -1,5 +1,16 @@
 # @usevantage/example-bullmq-e2e
 
+## 0.0.5
+
+### Patch Changes
+
+- Updated dependencies [bd64b9c]
+- Updated dependencies [2961b02]
+- Updated dependencies [d9baa73]
+  - @usevantage/core@2.4.0
+  - @usevantage/adapter-postgres@6.0.0
+  - @usevantage/adapter-bullmq@6.0.0
+
 ## 0.0.4
 
 ### Patch Changes

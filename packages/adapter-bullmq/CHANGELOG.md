@@ -1,5 +1,12 @@
 # @usevantage/adapter-bullmq
 
+## 6.0.0
+
+### Patch Changes
+
+- Updated dependencies [bd64b9c]
+  - @usevantage/core@2.4.0
+
 ## 5.0.0
 
 ### Patch Changes
