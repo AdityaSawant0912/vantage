@@ -34,9 +34,16 @@ const apiDocs = apiPackages.map(({ label, dir, output, entries = ["index"] }) =>
 });
 
 export default defineConfig({
+  site: "https://vantage.adityasawant.dev",
   integrations: [
     starlight({
       title: "Vantage",
+      head: [
+        { tag: "meta", attrs: { property: "og:image", content: "https://vantage.adityasawant.dev/og.png" } },
+        { tag: "meta", attrs: { property: "og:image:width", content: "1200" } },
+        { tag: "meta", attrs: { property: "og:image:height", content: "630" } },
+        { tag: "meta", attrs: { property: "og:image:alt", content: "Vantage" } },
+      ],
       components: { Head: "./src/components/Head.astro" },
       sidebar: [{ label: "Guides", autogenerate: { directory: "guides" } }, ...apiDocs.map((d) => d.sidebarGroup)],
       // Generates API docs from TSDoc comments at build/dev time — no
